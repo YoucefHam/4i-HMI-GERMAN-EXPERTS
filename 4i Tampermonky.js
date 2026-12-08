@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         4I
 // @namespace    http://tampermonkey.net/
-// @version      1.0.10
+// @version      1.1.0
 // @description  Automate save, release, refresh, close, form modifications, keyboard/mouse shortcuts, and custom CSS overrides with !important priority.
 // @author       YoucefHam
 // @match        http://102.206.40.145:8080/portal/*
@@ -230,56 +230,20 @@
     };
 
     // --- Cash Transaction Component Automation ---
-    const setupCashTransactionEnterFlow = (cashComp) => {
-        const formFields = Array.from(cashComp.querySelectorAll('fi-form-field2'));
-        const descField = formFields.find(field => {
-            const label = field.querySelector('label');
-            return label && label.textContent.includes('Description');
-        });
-
-        const descInput = descField ? descField.querySelector('input, textarea') : null;
-
-        const numericComp = cashComp.querySelector('fi-numeric-field');
-        const numericInput = numericComp ? numericComp.querySelector('input') : null;
-
-        if (descInput) {
-            descInput.focus();
-
-            if (!descInput.dataset.enterBound) {
-                descInput.dataset.enterBound = 'true';
-                descInput.addEventListener('keydown', (e) => {
-                    if (e.key === 'Enter') {
-                        e.preventDefault();
-                        if (numericInput) {
-                            numericInput.focus();
-                        }
-                    }
-                });
-            }
-        }
-
-        if (numericInput && !numericInput.dataset.enterBound) {
-            numericInput.dataset.enterBound = 'true';
-            numericInput.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    clickElement('[title="Save"]');
-                }
-            });
-        }
-    };
 
     const checkAndProcessCashTransaction = () => {
+        // 1. Locate the main cash transaction component and verify visibility
         const cashComp = document.querySelector('cash-transaction-component');
         if (!cashComp || !isElementVisible(cashComp)) return;
 
+        // 2. Locate the transaction type selector and its input field
         const transTypeComp = cashComp.querySelector('select-transaction-type-component');
         if (!transTypeComp) return;
 
         const transTypeInput = transTypeComp.querySelector('input');
         if (!transTypeInput) return;
 
-        // Bind event listener to reset processed status on transaction type change
+        // 3. Bind event listeners once to reset the processed state when the transaction type changes
         if (!transTypeInput.dataset.listenerBound) {
             transTypeInput.dataset.listenerBound = 'true';
             const resetAndCheck = () => {
@@ -294,24 +258,79 @@
             transTypeInput.addEventListener('blur', resetAndCheck);
         }
 
-        const val = transTypeInput.value || '';
-        const matchFound = ["Accompte Employé", "SALARY", "Heur Supplémentaire"].some(term => val.includes(term));
+        // 4. Define the mapping between transaction terms and their Description prefixes
+        const prefixMap = {
+            "Accompte Employé": "Debt ",
+            "SALARY": "Salary ",
+            "Heur Supplémentaire": "H+ "
+        };
 
-        if (matchFound) {
+        // 5. Find which term matches the current transaction type value
+        const val = transTypeInput.value || '';
+        const matchedTerm = Object.keys(prefixMap).find(term => val.includes(term));
+
+        // 6. Proceed if a matching term was found
+        if (matchedTerm) {
             const contextComp = cashComp.querySelector('select-cash-transaction-context-component');
             if (contextComp && contextComp.dataset.processed !== 'true') {
                 const contextInput = contextComp.querySelector('input');
                 if (contextInput && !contextInput.readOnly && !contextInput.hasAttribute('readonly')) {
                     setTimeout(() => {
+                        // Mark context as processed to prevent duplicate runs
                         contextComp.dataset.processed = 'true';
 
+                        // Set context to 'EMPLOYE' and trigger Enter
                         contextInput.focus();
                         setInputValue(contextInput, 'EMPLOYE');
                         triggerEnterKey(contextInput, () => {
-                            setupCashTransactionEnterFlow(cashComp);
-                        });
-                    }, 200);
 
+                            // 7. Locate the Description input field
+                            const formFields = Array.from(cashComp.querySelectorAll('fi-form-field2'));
+                            const descField = formFields.find(field => {
+                                const label = field.querySelector('label');
+                                return label && label.textContent.includes('Description');
+                            });
+                            const descInput = descField ? descField.querySelector('input, textarea') : null;
+
+                            // 8. Locate the numeric amount input field
+                            const numericComp = cashComp.querySelector('fi-numeric-field');
+                            const numericInput = numericComp ? numericComp.querySelector('input') : null;
+
+                            if (descInput) {
+                                // Set the matched prefix into the Description input
+                                setInputValue(descInput, prefixMap[matchedTerm]);
+                                descInput.focus();
+
+                                // Move cursor to the end of the inserted prefix so you can immediately type
+                                const len = descInput.value.length;
+                                descInput.setSelectionRange(len, len);
+
+                                // 9. Bind Enter key on Description to jump to the numeric field
+                                if (!descInput.dataset.enterBound) {
+                                    descInput.dataset.enterBound = 'true';
+                                    descInput.addEventListener('keydown', (e) => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            if (numericInput) {
+                                                numericInput.focus();
+                                            }
+                                        }
+                                    });
+                                }
+                            }
+
+                            // 10. Bind Enter key on numeric field to click Save
+                            if (numericInput && !numericInput.dataset.enterBound) {
+                                numericInput.dataset.enterBound = 'true';
+                                numericInput.addEventListener('keydown', (e) => {
+                                    if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        clickElement('[title="Save"]');
+                                    }
+                                });
+                            }
+                        });
+                    }, 500);
                 }
             }
         }
@@ -471,12 +490,12 @@
             if (closeBtn) {
                 closeBtn.click();
 
-                setTimeout(() => {
+/*                 setTimeout(() => {
                     const activeTabLink = document.querySelector('main > my-tabs li.active > a.active');
                     if ((activeTabLink && activeTabLink.textContent.trim() !== 'Ordres de Travail ×') || (activeTabLink && activeTabLink.textContent.trim() !== ' Work Orders ×')) {
                         clickElement('[title="Refresh"],[title="Actualiser"]');
                     }
-                }, 300);
+                }, 300); */
             }
         }
 
